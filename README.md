@@ -95,3 +95,7 @@ state is written outside the plugin; the route disappears with the row.
   with Tab only — clicking the line still focuses the composer as usual.
 - While the suggestion is on screen it covers the composer's placeholder text;
   that placeholder returns as soon as the suggestion is accepted or dismissed.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
