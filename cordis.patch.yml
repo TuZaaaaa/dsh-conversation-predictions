@@ -1,0 +1,3 @@
+- insert:
+    - id: conversation-predictions
+      name: '@local/dsh-conversation-predictions'

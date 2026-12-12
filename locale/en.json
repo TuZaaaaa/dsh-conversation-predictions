@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Conversation predictions",
+    "description": "While the composer is completely empty and the session is idle, one short prediction of what you would say next appears as faint grey text on the composer's first line, where its placeholder would be; press Tab to fill it in. The prediction is one extra model request per idle turn that reads the recent conversation, so turning this bundle off stops those requests."
+  }
+}
