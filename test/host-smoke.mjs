@@ -44,9 +44,7 @@ const makeCtx = (routes, deps) => {
         return () => {}
       },
     },
-    connection: {
-      requestRejection: () => undefined,
-    },
+    get connection() { return deps.connection },
   }
   return ctx
 }
@@ -93,6 +91,7 @@ apply(ctx)
 assert.equal(routes.length, 1, 'one route registered')
 assert.equal(routes[0].path, '/conversation-predictions/predict')
 assert.equal(routes[0].kind, 'exact')
+assert.equal(routes[0].auth, 'required')
 
 const request = (body) => ({
   method: 'POST',
@@ -102,7 +101,7 @@ const request = (body) => ({
   },
 })
 
-const respond = async (route, req) => {
+const respond = async (route, req, peer) => {
   const out = { statusCode: 0, headers: {}, body: '' }
   const res = {
     set statusCode(value) { out.statusCode = value },
@@ -110,7 +109,7 @@ const respond = async (route, req) => {
     setHeader(name, value) { out.headers[name] = value },
     end(chunk) { out.body = chunk ?? '' },
   }
-  await route.handler(req, res)
+  await route.handler(req, res, peer)
   return { ...out, json: out.body === '' ? undefined : JSON.parse(out.body) }
 }
 
@@ -132,6 +131,41 @@ const second = await respond(routes[0], request({ sessionId: 'session-1' }))
 assert.equal(second.json.text, first.json.text)
 assert.equal(second.json.cached, true)
 assert.equal(seenCalls.length, 1, 'cache must not re-call the model')
+
+// Legacy connection denies before session lookup or cached prediction access.
+const sessionStore = deps.sessions
+let reads = 0
+deps.sessions = { get(id) { reads++; return sessionStore.get(id) } }
+for (const status of [401, 403]) {
+  deps.connection = { requestRejection: () => status }
+  const denied = await respond(routes[0], request({ sessionId: 'session-1' }))
+  assert.equal(denied.statusCode, status)
+  assert.equal(denied.body, '')
+}
+assert.equal(reads, 0)
+assert.equal(seenCalls.length, 1)
+
+// New carrier supplies an admitted Peer; no legacy method is needed.
+// Missing or non-owner identity must not reach even a cached prediction.
+deps.connection = {}
+for (const peer of [undefined, null, { principal: { kind: 'remote' } }]) {
+  const denied = await respond(routes[0], request({ sessionId: 'session-1' }), peer)
+  assert.equal(denied.statusCode, 403)
+  assert.equal(denied.body, '')
+}
+assert.equal(reads, 0)
+assert.equal(seenCalls.length, 1)
+const owner = await respond(routes[0], request({ sessionId: 'session-1' }), {
+  principal: { kind: 'owner' },
+})
+assert.equal(owner.statusCode, 200)
+assert.equal(owner.json.text, first.json.text)
+assert.equal(owner.json.cached, true)
+assert.equal(reads, 1)
+assert.equal(seenCalls.length, 1)
+deps.sessions = sessionStore
+deps.connection = { requestRejection: () => undefined }
+
 
 // Unknown session answers without a model call.
 const unknown = await respond(routes[0], request({ sessionId: 'missing' }))
