@@ -7,9 +7,9 @@
  * model is called here, on the Host, so the browser never holds provider
  * credentials or session history it did not already have.
  *
- * Every request passes the composition's `connection` trust fence first
- * (`requestRejection`): the Host/Origin check and the login-token cookie gate
- * the caller before any session text or model call is reachable.
+ * New WebServer versions authenticate routes before dispatch and pass an
+ * admitted Peer. Older versions require the connection's requestRejection
+ * gate. Only the owner may read a transcript or trigger a prediction.
  */
 
 /** Route the browser half posts to; both halves must agree. */
@@ -41,18 +41,22 @@ const SYSTEM_PROMPT = [
   'Only when the conversation gives no basis at all, answer with the single word NONE.',
 ].join(' ')
 
-/**
- * Trust surface consumed here; the browser-side connection package owns the
- * full type.
- */
-function connectionOf(ctx) {
-  return Reflect.get(ctx, 'connection')
-}
-
-/** Answer an untrusted or unauthenticated request; true when rejected. */
-function rejected(ctx, req, res) {
-  const rejection = connectionOf(ctx)?.requestRejection(req)
-  if (rejection === undefined) return false
+// The new carrier supplies an admitted Peer; legacy hosts supply no Peer.
+function rejected(ctx, req, res, peer) {
+  let rejection
+  if (peer !== undefined) {
+    if (peer?.principal?.kind === 'owner') return false
+    rejection = 403
+  } else {
+    const connection = ctx.connection
+    if (typeof connection?.requestRejection === 'function') {
+      rejection = connection.requestRejection(req)
+      if (rejection === undefined) return false
+    } else {
+      // No admitted identity and no legacy gate: fail closed.
+      rejection = 403
+    }
+  }
   res.statusCode = rejection
   res.end()
   return true
@@ -288,8 +292,9 @@ export function apply(ctx) {
     child.effect(() => child.webServer.register({
       kind: 'exact',
       path: ROUTE_PATH,
-      handler: async (req, res) => {
-        if (rejected(child, req, res)) return
+      auth: 'required',
+      handler: async (req, res, peer) => {
+        if (rejected(child, req, res, peer)) return
         if (req.method !== 'POST') {
           res.statusCode = 405
           res.setHeader('allow', 'POST')

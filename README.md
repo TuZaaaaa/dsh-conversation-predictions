@@ -32,8 +32,8 @@ ellipsizes before the keycap:
 
 ## Install
 
-Requirements: DeepSeek Harness `0.2.2-rc.5` or a compatible release, with the
-Web UI (`dsh web`). The plugin uses the `webServer`, `connection`, `llm`,
+Requirements: DeepSeek Harness with the Web UI (`dsh web`). Verified on
+`0.2.2-rc.5` and `0.4.0-rc.1`. The plugin uses the `webServer`, `connection`, `llm`,
 `shortcuts` and `conversation.input.overlay` seams; a Desktop-only profile loads
 it without the route and shows nothing.
 
@@ -70,8 +70,10 @@ plugin_manager { action: "install_bundle", target: "/absolute/path/to/dsh-conver
 1. Refresh the Web UI and open a session that already has a few turns.
 2. Leave the composer empty (no text, no attachments) and do not run a turn.
    After roughly 1.5 s the first line shows the prediction and the `Tab` keycap.
-3. Press **Tab** — the guess lands in the composer as normal draft text; press
-   **Esc** on a fresh guess to dismiss it instead.
+3. Press **Tab** — the guess lands in the composer as normal draft text, without
+   sending it; press **Esc** on a fresh guess to dismiss it instead.
+4. On an isolated test instance, verify a prediction POST without authentication
+   is rejected, and a logged-in request with an untrusted Origin is rejected.
 
 No prediction appears while a turn is running or awaiting your answer, because
 the transcript is still moving. The line also stays hidden while the composer
@@ -88,8 +90,10 @@ disappears with the row.
 
 The browser half only renders; it never sees provider credentials. After a
 1.5 s idle pause it posts `{ sessionId }` to `conversation-predictions/predict`,
-which the Host answers behind the composition's `connection` trust fence
-(Host/Origin check plus the login-token cookie). The Host folds
+which the Host answers behind the WebServer's required-auth route (Host/Origin
+check plus the login-token cookie). Only an admitted owner Peer may proceed;
+on older Hosts without Peer dispatch, the legacy `connection.requestRejection`
+gate is used. If neither is available, the route rejects the request. The Host folds
 `session.deriveMessages()` into a short transcript of real human and assistant
 turns, then calls `ctx.llm.prepareCall()` + `stream()` on the profile's default
 model (`agentDefaultModel.currentSelection()`, falling back to the session's
